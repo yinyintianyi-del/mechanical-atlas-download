@@ -1,0 +1,43 @@
+name: Upload verified release APK
+on:
+  workflow_dispatch:
+    inputs:
+      release_id:
+        required: true
+        description: Numeric ID of an existing draft release
+        type: string
+      blob_sha:
+        required: true
+        description: Git blob ID of the signed APK in this download repository
+        type: string
+      file_name:
+        required: true
+        description: APK asset filename
+        type: string
+      sha256:
+        required: true
+        description: Expected SHA-256 of the signed APK
+        type: string
+permissions:
+  contents: write
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE: ${{ inputs.release_id }}
+      BLOB: ${{ inputs.blob_sha }}
+      FILE: ${{ inputs.file_name }}
+      DIGEST: ${{ inputs.sha256 }}
+    steps:
+      - name: Check file identity and attach to the draft
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE" =~ ^[0-9]+$ && "$BLOB" =~ ^[0-9a-f]{40}$ && "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$FILE" =~ ^Mechanical-Atlas-[A-Za-z0-9._-]+\.apk$ ]]
+          release=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE")
+          jq -e '.draft' <<<"$release" >/dev/null
+          gh api -H 'Accept: application/vnd.github.raw+json' "repos/$GITHUB_REPOSITORY/git/blobs/$BLOB" > "$FILE"
+          printf '%s  %s\n' "$DIGEST" "$FILE" | sha256sum --check
+          gh release upload "$(jq -r .tag_name <<<"$release")" "$FILE" --repo "$GITHUB_REPOSITORY"
